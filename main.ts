@@ -22,7 +22,7 @@ const outFile = join(outDir, 'entry.png');
 // Read and check the picture before copying: the gate refuses a file
 // past its limits, so this run refuses it first, on stderr.
 const bytes = readFileSync(picture);
-const problems = checkPicture(bytes);
+const { problems, width, height } = checkPicture(bytes);
 if (problems.length > 0) {
   for (const line of problems) console.error(line);
   process.exit(1);
@@ -38,12 +38,14 @@ if (copied.length !== bytes.length || !copied.equals(bytes)) {
   process.exit(1);
 }
 console.log(
-  `wrote ${outFile} (${bytes.length} bytes, ${EXPECTED_WIDTH}x${EXPECTED_HEIGHT} PNG)`,
+  `wrote ${outFile} (${copied.length} bytes, ${width}x${height} PNG)`,
 );
 
 // ---- checks: signature, IHDR size, and a closing IEND chunk ----
+// Returns the parsed IHDR width/height (0 when unreadable) so the
+// success log reports the picture's real dimensions, not constants.
 
-function checkPicture(b: Buffer): string[] {
+function checkPicture(b: Buffer): { problems: string[]; width: number; height: number } {
   const found: string[] = [];
   if (b.length > MAX_BYTES) {
     found.push(`picture cap: entry.png is ${b.length} bytes (max ${MAX_BYTES})`);
@@ -51,11 +53,11 @@ function checkPicture(b: Buffer): string[] {
   const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   if (b.length < 8 || !signature.every((v, i) => b[i] === v)) {
     found.push('picture: entry.png is not a PNG (bad signature)');
-    return found;
+    return { problems: found, width: 0, height: 0 };
   }
   if (b.length < 24 || b.toString('ascii', 12, 16) !== 'IHDR') {
     found.push('picture: entry.png has no IHDR chunk');
-    return found;
+    return { problems: found, width: 0, height: 0 };
   }
   const width = b.readUInt32BE(16);
   const height = b.readUInt32BE(20);
@@ -68,5 +70,5 @@ function checkPicture(b: Buffer): string[] {
       b.toString('ascii', b.length - 8, b.length - 4) !== 'IEND') {
     found.push('picture: entry.png does not end with an IEND chunk');
   }
-  return found;
+  return { problems: found, width, height };
 }
